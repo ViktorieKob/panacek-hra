@@ -18,5 +18,61 @@ function sanitizeStinyTouchPreferences(value){
   return {layout,availableOnly:value?.availableOnly===true};
 }
 
-// Default position of the rope button, measured from the owner's full-screen layout.
-const stinyDefaultTouchPreferences={layout:{climb:{x:.704,y:.728}},availableOnly:false};
+const stinyDefaultTouchPreferences={
+  "layout": {
+    "left": {
+      "x": 0.039819,
+      "y": 0.849904,
+      "size": 76
+    },
+    "right": {
+      "x": 0.155172,
+      "y": 0.850746,
+      "size": 76
+    },
+    "up": {
+      "x": 0.846713,
+      "y": 0.694846,
+      "size": 74
+    },
+    "use": {
+      "x": 0.927943,
+      "y": 0.61847,
+      "size": 63
+    },
+    "down": {
+      "x": 0.769121,
+      "y": 0.778594
+    },
+    "wand": {
+      "x": 0.936961,
+      "y": 0.470072
+    },
+    "climb": {
+      "x": 0.703446,
+      "y": 0.728014
+    },
+    "slide": {
+      "x": 0.828645,
+      "y": 0.882229,
+      "size": 61
+    },
+    "throw": {
+      "x": 0.827009,
+      "y": 0.432007
+    },
+    "anchor": {
+      "x": 0.799473,
+      "y": 0.545592
+    },
+    "switch": {
+      "x": 0.872563,
+      "y": 0.5348
+    },
+    "dropHose": {
+      "x": 0.759673,
+      "y": 0.65086
+    }
+  },
+  "availableOnly": false
+};

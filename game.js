@@ -861,7 +861,9 @@ function storedGuestTouchLayout(){
 function applyTouchPreferences(preferences){
   personalTouchLayout=Boolean(preferences);
   const applied=preferences??sharedTouchPreferences;
-  savedLayout={...sharedTouchPreferences.layout,...applied.layout};
+  // Keep the original fallback for partial personal layouts saved before the migration.
+  savedLayout=preferences&&Object.keys(applied.layout).length
+    ?{climb:{x:.704,y:.728},...applied.layout}:{...sharedTouchPreferences.layout};
   settings.touchAvailableOnly=applied.availableOnly;
   applyControlLayout(playControls,savedLayout);
   remember(exportLayoutKey,{layout:savedLayout,availableOnly:applied.availableOnly});
@@ -894,14 +896,6 @@ const guestLayoutAtStart=storedGuestTouchLayout();
 applyTouchPreferences(guestLayoutAtStart);
 window.addEventListener("game-account-change",loadProfileTouchLayout);
 loadProfileTouchLayout();
-fetch("/api/disconnected/api/touch-defaults",{credentials:"omit"})
-  .then(response=>response.ok?response.json():null)
-  .then(result=>{
-    if(!result?.preferences)return;
-    sharedTouchPreferences=sanitizeStinyTouchPreferences(result.preferences);
-    if(!personalTouchLayout)applyTouchPreferences(null);
-  }).catch(()=>{});
-
 function applyControlLayout(container,layout){
   for(const button of container.querySelectorAll("[data-key]")){
     const entry=layout[button.dataset.key]||{};
