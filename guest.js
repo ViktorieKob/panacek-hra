@@ -2,6 +2,8 @@
  const get=window.fetch.bind(window);
  window.fetch=async(input,init={})=>{
    const url=new URL(input instanceof Request?input.url:input,location.href);
+   if(url.origin==='https://hgvyyoghbbharjleezsd.supabase.co' && ['/auth/v1/token','/auth/v1/user','/auth/v1/signup','/auth/v1/logout','/rest/v1/game_saves','/rest/v1/rpc/save_game_rating'].includes(url.pathname))
+     return get(input,{...init,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
    if(url.origin===location.origin && url.pathname.startsWith('/panacek-hra/') && (init.method||input.method||'GET')==='GET')return get(input,init);
    if(url.origin===location.origin && url.pathname==='/hra/api/releases' && !url.searchParams.has('tutorial')){
      const world=url.searchParams.get('world'),slot=url.searchParams.get('slot')

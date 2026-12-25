@@ -1,14 +1,14 @@
 "use strict";
 
 const gameAccount=(()=>{
-  const sessionKey="stiny-account-session-v1";
+  let memory=null;
   const guestProfileKey="stiny-guest-profile-v1";
   const checkpointPrefix="stiny-checkpoint-v1:";
   // Session identity is independent from token rotation. A fresh login receives
   // a new generation even when it uses the same player ID.
   let lastStored=storedSessionRaw(),session=parseStored(lastStored),epoch=0,authIntent=0;
   let refresh;
-  function storedSessionRaw(){try{return localStorage.getItem(sessionKey);}catch{return undefined;}}
+  function storedSessionRaw(){return memory;}
   function parseStored(raw){
     try{
       const data=JSON.parse(raw);
@@ -38,74 +38,8 @@ const gameAccount=(()=>{
   let callbackStatus="",linkConfirmation=null,recoveryToken=null;
   const chatAttemptKey="stiny-chatgpt-attempt-v1";
   const verifierKey="stiny-account-pkce-v1";
-  window.addEventListener("storage",event=>{if(event.key===sessionKey||event.key===null)syncStored();});
-  const ready=initialise();
-  async function initialise(){
-    try{
-      const response=await fetch("/hra/api/account-config",{cache:"no-store",signal:AbortSignal.timeout(6000)});
-      if(!response.ok)return;
-      config=await response.json();
-      const context=scope(), url=new URL(location.href);
-      const reset=new URLSearchParams(url.hash.slice(1)).get("obnova");
-      if(reset!==null){
-        url.hash="";
-        history.replaceState(null,"",url);
-        if(/^(?:[a-f0-9]{56}|[a-f0-9]{64})$/.test(reset)&&config?.recovery)recoveryToken=reset;
-        else callbackStatus="Odkaz pro obnovu hesla už není platný.";
-        return;
-      }
-      const chatAction=url.searchParams.get("chatgpt");
-      if(chatAction){
-        url.searchParams.delete("chatgpt");
-        history.replaceState(null,"",url);
-        const pending=JSON.parse(sessionStorage.getItem(chatAttemptKey));
-        sessionStorage.removeItem(chatAttemptKey);
-        if(!config?.chatgpt||pending?.action!==chatAction)return;
-        if(chatAction==="login"&&!context.id){
-          try{
-            const data=await chatAccount("login",undefined,context);
-            assertScope(context);acceptSession(data,"chatgpt",undefined,context);
-            window.dispatchEvent(new Event("game-account-change"));
-            callbackStatus="Přihlášeno přes ChatGPT.";
-          }catch(error){
-            callbackStatus=error.status===404?
-              "Tento ChatGPT účet ještě není propojený. Přihlas se e-mailem a propoj ho v Mém profilu.":
-              "Přihlášení přes ChatGPT se nepodařilo. Zkus to znovu.";
-          }
-        }
-        if(chatAction==="link"&&context.id&&context.id===pending.playerId&&(!pending.generation||pending.generation===sessionTag(session))){
-          const identity=await chatAccount(undefined,undefined,context);
-          assertScope(context);
-          if(identity.signedIn)linkConfirmation=identity;
-          else callbackStatus="Přihlášení do ChatGPT se nepodařilo dokončit.";
-        }
-        return;
-      }
-      const code=url.searchParams.get("code");
-      const error=url.searchParams.get("error");
-      if(!code&&!error)return;
-      const pending=JSON.parse(sessionStorage.getItem(verifierKey));
-      sessionStorage.removeItem(verifierKey);
-      for(const field of ["code","error","error_code","error_description"])url.searchParams.delete(field);
-      history.replaceState(null,"",url);
-      if(!config?.key||!code||!pending?.verifier||(pending.playerId??null)!==context.id||pending.generation&&pending.generation!==sessionTag(session))throw new Error("Missing or stale OAuth exchange parameters");
-      const data=await request("/auth/v1/token?grant_type=pkce",{
-        method:"POST",body:{auth_code:code,code_verifier:pending.verifier}
-      });
-      assertScope(context);
-      if((pending.playerId??null)!==context.id||pending.generation&&pending.generation!==sessionTag(session)||pending.playerId&&data.user.id!==pending.playerId){
-        throw new Error("OAuth linking returned a different account.");
-      }
-      if(!data.user.app_metadata?.game_profile){
-        await request("/auth/v1/logout?scope=local",{method:"POST",token:data.access_token}).catch(()=>{});
-        callbackStatus="Tento účet zatím není propojený s herním profilem.";
-        return;
-      }
-      acceptSession(data,undefined,undefined,context);
-      window.dispatchEvent(new Event("game-account-change"));
-      callbackStatus=pending.playerId?"Účet byl propojený.":"Přihlášeno.";
-    }catch{callbackStatus="Přihlášení se nepodařilo. Zkus to znovu.";}
-  }
+  config={url:'https://hgvyyoghbbharjleezsd.supabase.co',key:'sb_publishable_rW6Lj-Z98gGednMnbMy1Yg_cPqZT4n6',providers:[],password:true,chatgpt:false,recovery:false};
+  const ready=Promise.resolve();
   async function chatAccount(action,identityTag,context=scope()){
     assertScope(context);
     const headers={};
@@ -146,13 +80,12 @@ const gameAccount=(()=>{
     sessionStorage.setItem(verifierKey,JSON.stringify({verifier,playerId,generation:sessionTag(session)}));
     location.assign(target);
   }
-  async function credentialRequest(body){
-    const response=await fetch("/hra/api/account-credentials",{
-      method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
-      body:JSON.stringify(body),signal:AbortSignal.timeout(22000)
-    });
-    if(!response.ok)throw Object.assign(new Error("Operace s účtem selhala."),{status:response.status});
-    return response.json();
+  async function credentialRequest({action,email,password,nickname}){
+    if(action==="login")return request("/auth/v1/token?grant_type=password",{method:"POST",body:{email,password}});
+    if(action!=="register")throw Error("Nepodporováno");
+    const result=await request("/auth/v1/signup",{method:"POST",body:{email,password,data:{display_name:nickname}}});
+    if(!result?.access_token)throw Object.assign(Error("Potvrzení adresy"),{code:"CONFIRM_MAIL"});
+    return result;
   }
   async function credentials(action,email,password,nickname){
     const context=scope(),intent=++authIntent;
@@ -167,12 +100,7 @@ const gameAccount=(()=>{
     try{return JSON.parse(localStorage.getItem(key));}catch{return null;}
   }
   function saveSession(value){
-    // Persist first for logins; failure must not create a partially signed-in UI.
-    const raw=value?JSON.stringify(value):null;
-    if(value){localStorage.setItem(sessionKey,raw);lastStored=raw;setMemory(value);return true;}
-    // Logout invalidates the in-memory scope immediately, even when storage is denied.
-    setMemory(null);
-    try{localStorage.removeItem(sessionKey);lastStored=null;return true;}catch{return false;}
+    memory=lastStored=value?JSON.stringify(value):null;setMemory(value);return true;
   }
   function acceptSession(data,method=session?.method??"password",email,context=scope(),rotating=false){
     assertScope(context);
@@ -464,7 +392,7 @@ const gameAccount=(()=>{
       accountButton.classList.toggle("gold",!session);
       continueButton.classList.toggle("gold",Boolean(session));
       accountButton.querySelector("span").textContent=session?"Můj profil":"Přihlásit se";
-      continueButton.querySelector("span").textContent=session?"Pokračovat":"Hrát jako host";
+      continueButton.querySelector("span").textContent="Spustit výcvik";
       document.getElementById("account-title").textContent=recoveryMode==="change"?"Nastavit nové heslo":
         recoveryMode?"Zapomenuté heslo":session?"Můj profil":registering?"Vytvořit účet":"Přihlásit se";
       form.hidden=Boolean(session)||!config.password||Boolean(recoveryMode);
@@ -643,7 +571,14 @@ const gameAccount=(()=>{
         openProfileData();
       }catch(error){
         if(error.code==="ACCOUNT_CHANGED")return;
+        password.value="";
+        if(error.code==="CONFIRM_MAIL"){
+          registering=false;render();
+          status.textContent="Potvrď adresu v e-mailu a vrať se sem k přihlášení. Pokud účet už máš, přihlas se rovnou.";
+          return;
+        }
         status.textContent={
+          422:"Zkontroluj e-mail a sílu hesla.",
           400:"Zkontroluj e-mail, přezdívku a délku hesla.",
           401:"E-mail nebo heslo nesouhlasí.",
           409:"Účet se nepodařilo vytvořit. Jestli už máš profil, zkus se přihlásit.",
