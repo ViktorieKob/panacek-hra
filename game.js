@@ -222,7 +222,7 @@ const mapNodes=Array.from({length:10},(_,i)=>{
     try{
       node.disabled=true;
       const snapshot=await levelAt(world,i+1);
-      if(!byId("map").hidden&&mapWorld===world&&gameAccount.current(context))start(world,i+1,snapshot,false,context);
+      if(!byId("map").hidden&&mapWorld===world&&gameAccount.current(context))await start(world,i+1,snapshot,false,context);
     }catch{
       status.textContent="Level už není dostupný nebo se ho nepodařilo načíst.";
       status.hidden=false;
@@ -575,6 +575,7 @@ overviewButton.onclick=()=>{
   if(!overview)byId("world").focus({preventScroll:true});
 };
 function show(screen){
+  armStart(screen);
   if(screen==="play")gameArtGate?.cover();
   if(previewTrainingSource&&screen!=="play"){
     window.parent.postMessage({type:"stiny-training-close"},location.origin);
@@ -1144,14 +1145,53 @@ function drawLevelOverview(ctx,width,height){
 }
 
 const playRenderBudget=createGameRenderBudget();
+let startTimer, liteFrame=false, waitingFrame=false;
+function armStart(screen){
+  clearTimeout(startTimer);
+  waitingFrame=screen==="play";
+  liteFrame=false;
+  if(waitingFrame)startTimer=setTimeout(()=>startFailure("timeout"),8500);
+}
+function startFailure(reason){
+  if(!waitingFrame||byId("play").hidden)return;
+  console.warn("Start levelu",reason);
+  clearTimeout(startTimer);
+  cancelAnimationFrame(frame);
+  gameArtGate?.abort();
+  if(run&&runScope&&!liteFrame){
+    liteFrame=true;last=0;
+    byId("world").width=1;
+    frame=requestAnimationFrame(draw);
+    startTimer=setTimeout(()=>startFailure("timeout"),6500);
+    return;
+  }
+  waitingFrame=false;
+  show("home");
+  const status=byId("continue-status");
+  status.textContent="Scénu se nepodařilo zobrazit. Zkus spuštění znovu nebo obnov stránku.";
+  status.hidden=false;
+}
 function draw(now){
+  try{paintFrame(now)}
+  catch(e){
+    if(!waitingFrame)throw e;
+    startFailure(e.name);
+    return;
+  }
+  if(waitingFrame&&run&&(!gameArtGate||gameArtGate.ready(run))&&byId("world").dataset.artLoading!=="true"){
+    clearTimeout(startTimer);
+    waitingFrame=false;
+  }
+}
+
+function paintFrame(now){
   if(!run){globalThis.GamePerf?.pause();return;}
   if(playPocket.open||pausePanel.open){globalThis.GamePerf?.pause();playRenderBudget(run,now,false,false,1);last=0;gameAudio.update(run,true);frame=requestAnimationFrame(draw);return;}
   const canvas=byId("world"),w=canvas.clientWidth,h=canvas.clientHeight;
   if(!w||!h){globalThis.GamePerf?.pause();last=0;frame=requestAnimationFrame(draw);return;}
   const perf=globalThis.GamePerf;perf?.begin(now,overview?"overview":!gameArtGate||gameArtGate.ready(run)?"game":"loading",run);
   // Use device pixels for sharp edges, while bounding the backing buffer on large displays.
-  const nativeDensity=Math.min(window.devicePixelRatio||1,4096/Math.max(w,h),Math.sqrt(4_000_000/(w*h)));
+  const nativeDensity=Math.min(liteFrame?1:signTouchViewport.matches?2:Infinity,window.devicePixelRatio||1,4096/Math.max(w,h),Math.sqrt(4_000_000/(w*h)));
   const density=playRenderBudget(run,now,signTouchViewport.matches,!overview&&(!gameArtGate||gameArtGate.ready(run)),nativeDensity);
   const width=Math.max(1,Math.floor(w*density)),height=Math.max(1,Math.floor(h*density));
   if(canvas.width!==width)canvas.width=width;
@@ -1163,7 +1203,7 @@ function draw(now){
     last=0;gameAudio.update(run,true);
     gameArtGate?.begin(run);
     drawLevelOverview(ctx,w,h);
-    gameArtGate?.end();perf?.mark("world");perf?.end(density,width,height);
+    gameArtGate?.end(true,true);perf?.mark("world");perf?.end(density,width,height);
     frame=requestAnimationFrame(draw);
     return;
   }
@@ -1220,7 +1260,7 @@ function draw(now){
   drawEditorTemperatureCue(ctx,run,w,h);
   drawEditorDeathFade(ctx,run,w,h);
   drawEditorAccessFeedback(ctx,run,w,h);
-  gameArtGate?.end();perf?.mark("overlay");
+  gameArtGate?.end(true,true);perf?.mark("overlay");
   const lives="♥".repeat(run.lives)+"♡".repeat(editorLifeCount-run.lives);
   if(byId("lives").textContent!==lives)byId("lives").textContent=lives;
   updatePlayPockets();
