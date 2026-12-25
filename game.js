@@ -172,6 +172,7 @@ async function refreshReleasedLevels(){
     ]);
     if(request!==mapLoad||!gameAccount.current(context))return;
     mapReleases=rows;
+    if(!rows.length){status.textContent="Zatím je dostupný jen výcvik. Další levely se objeví po vydání.";status.hidden=false;}
     mapCompleted=new Map((progress??[]).map(row=>[row.level_id,row.stars]));
     const worlds=[...new Set([1,...rows.map(row=>row.world)])].sort((a,b)=>a-b);
     mapWorldPicker.replaceChildren(...worlds.map(world=>new Option(worldName(world),String(world))));
@@ -573,7 +574,7 @@ overviewButton.onclick=()=>{
   trainingEvent(overview?"overview":"overview-back");
   if(!overview)byId("world").focus({preventScroll:true});
 };
-function show(screen){if(screen==="map")screen="home";
+function show(screen){
   if(screen==="play")gameArtGate?.cover();
   if(previewTrainingSource&&screen!=="play"){
     window.parent.postMessage({type:"stiny-training-close"},location.origin);
