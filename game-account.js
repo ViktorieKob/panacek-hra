@@ -491,6 +491,15 @@ const gameAccount=(()=>{
       }catch{if(current(context))status.textContent="Propojení se nepodařilo odebrat.";}
       finally{chatUnlink.disabled=false;}
     };
+    const eye=document.getElementById("pw-eye");
+    function reveal(visible){
+      password.type=visible?"text":"password";
+      eye.textContent=visible?"Skrýt":"Ukázat";
+      eye.setAttribute("aria-pressed",String(visible));
+    }
+    eye.onclick=()=>reveal(password.type==="password");
+    dialog.addEventListener("close",()=>reveal(false));
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)reveal(false)});
     forgot.onclick=()=>{
       recoveryMode="request";
       recoveryEmail.value=email.value;
@@ -539,7 +548,7 @@ const gameAccount=(()=>{
       }finally{recoverySubmit.disabled=false;recoveryBack.disabled=false;}
     };
     mode.onclick=()=>{
-      registering=!registering;
+      reveal(false);registering=!registering;
       password.value="";
       status.textContent="";
       render();
@@ -549,7 +558,7 @@ const gameAccount=(()=>{
       event.preventDefault();
       submit.disabled=true;
       mode.disabled=true;
-      const creating=registering;
+      reveal(false);const creating=registering;
       const importAfterCreating=creating&&hasGuestProgress&&importProgress.checked;
       try{
         status.textContent=creating?"Zakládám profil…":"Přihlašuji…";
@@ -557,8 +566,13 @@ const gameAccount=(()=>{
           status.textContent="Heslo je příliš dlouhé.";
           return;
         }
+        const loginEmail=email.value.trim();
+        const entered=password.value;
         const loggedIn=await credentials(creating?"register":"login",email.value.trim(),password.value,name.value.trim());
         if(!current(loggedIn))return;
+        if(window.PasswordCredential && navigator.credentials?.store && window.top===window){
+          try{navigator.credentials.store(new PasswordCredential({id:loginEmail,password:entered})).catch(()=>{});}catch{}
+        }
         window.dispatchEvent(new Event("game-account-change"));
         password.value="";
         status.textContent=creating?"Profil je vytvořený.":"Přihlášeno.";
@@ -571,15 +585,15 @@ const gameAccount=(()=>{
         openProfileData();
       }catch(error){
         if(error.code==="ACCOUNT_CHANGED")return;
-        password.value="";
         if(error.code==="CONFIRM_MAIL"){
+          password.value="";
           registering=false;render();
           status.textContent="Potvrď adresu v e-mailu a vrať se sem k přihlášení. Pokud účet už máš, přihlas se rovnou.";
           return;
         }
         status.textContent={
           422:"Zkontroluj e-mail a sílu hesla.",
-          400:"Zkontroluj e-mail, přezdívku a délku hesla.",
+          400:creating?"Zkontroluj e-mail, přezdívku a délku hesla.":"E-mail nebo heslo nesouhlasí. Zkontroluj údaje pro nový účet.",
           401:"E-mail nebo heslo nesouhlasí.",
           409:"Účet se nepodařilo vytvořit. Jestli už máš profil, zkus se přihlásit.",
           429:"Příliš mnoho pokusů. Zkus to později."

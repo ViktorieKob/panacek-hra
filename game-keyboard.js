@@ -21,7 +21,7 @@
   const previousModes=new WeakMap();
 
   function suppressNative(field){
-    if(!field||dialog.contains(field))return;
+    if(!field||field.closest("#account-form,#account-recovery-form")||dialog.contains(field))return;
     if(touch.matches){
       if(!previousModes.has(field))previousModes.set(field,field.getAttribute("inputmode"));
       if(field.inputMode!=="none")field.inputMode="none";
@@ -48,7 +48,7 @@
 
   const editable=target=>{
     const field=target?.closest?.(selector);
-    return touch.matches&&field&&!dialog.contains(field)&&!field.readOnly&&!field.matches(":disabled")?field:null;
+    return touch.matches&&field&&!field.closest("#account-form,#account-recovery-form")&&!dialog.contains(field)&&!field.readOnly&&!field.matches(":disabled")?field:null;
   };
   document.addEventListener("focusin",event=>suppressNative(event.target.matches?.(selector)?event.target:null),true);
   document.addEventListener("pointerdown",event=>{
