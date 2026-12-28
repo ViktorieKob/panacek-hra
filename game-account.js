@@ -115,7 +115,12 @@ const gameAccount=(()=>{
       email:email??(same?session.email:undefined)
     });
   }
+  const autoKey="ps-hra-manager-v1";
+  function removeAuto(){try{localStorage.removeItem(autoKey)}catch{}}
   async function signOut(){
+    removeAuto();
+    const opt=document.getElementById("player-auto");
+    if(opt)opt.checked=false;
     const context=scope(),token=session?.token;
     // Invalidate queued requests BEFORE the network can block or refresh.
     authIntent++;
@@ -327,6 +332,47 @@ const gameAccount=(()=>{
         if(saved){remember.checked=true;if(!email.value)email.value=saved}
       }catch{}
       remember.onchange=()=>{if(!remember.checked)try{localStorage.removeItem(emailKey)}catch{}};
+    }
+    const auto=document.getElementById("player-auto");
+    const enabled=window.top===window&&window.isSecureContext&&!!window.PasswordCredential&&
+      typeof navigator.credentials?.get==="function"&&typeof navigator.credentials?.store==="function";
+    auto.parentElement.hidden=!enabled;
+    auto.onchange=()=>{
+      if(auto.checked)remember.checked=true;
+      else removeAuto();
+    };
+    remember.addEventListener("change",()=>{
+      if(!remember.checked){auto.checked=false;removeAuto();}
+    });
+    function readAuto(){
+      try{
+        const saved=localStorage.getItem(emailKey);
+        return saved&&saved===localStorage.getItem(autoKey)?saved:null;
+      }catch{return null;}
+    }
+    async function resumeFromManager(){
+      const saved=readAuto();
+      if(!enabled||!saved||session||document.hidden||location.hash||location.search)return;
+      auto.checked=true;
+      const intent=authIntent;
+      let stopped=false;
+      const cancel=()=>{stopped=true};
+      const events=["pointerdown","keydown","pagehide","visibilitychange","storage"];
+      for(const event of events)window.addEventListener(event,cancel,true);
+      const valid=()=>!stopped&&!session&&intent===authIntent&&saved===readAuto()&&!dialog.open;
+      try{
+        const entry=await navigator.credentials.get({password:true,mediation:"silent",signal:AbortSignal.timeout(8000)});
+        if(!valid()||entry?.type!=="password"||entry.id!==saved||!entry.password)return;
+        const context=scope();
+        const data=await credentialRequest({action:"login",email:saved,password:entry.password});
+        if(!valid()||!current(context)||data.user?.email?.toLowerCase()!==saved.toLowerCase())return;
+        acceptSession(data,"password",saved,context);
+        window.dispatchEvent(new Event("game-account-change"));
+      }catch(error){
+        if(valid()&&error?.code==="invalid_credentials"){removeAuto();auto.checked=false;}
+      }finally{
+        for(const event of events)window.removeEventListener(event,cancel,true);
+      }
     }
     const password=document.getElementById("account-password");
     const name=document.getElementById("account-name");
@@ -602,7 +648,11 @@ const gameAccount=(()=>{
         const entered=password.value;
         const loggedIn=await credentials(creating?"register":"login",email.value.trim(),password.value,name.value.trim());
         if(!current(loggedIn))return;
-        if(remember?.checked)try{localStorage.setItem(emailKey,loginEmail)}catch{}
+        removeAuto();
+        if(remember?.checked)try{
+          localStorage.setItem(emailKey,loginEmail);
+          if(enabled&&auto.checked)localStorage.setItem(autoKey,loginEmail);
+        }catch{}
         if(window.PasswordCredential && navigator.credentials?.store && window.top===window){
           try{navigator.credentials.store(new PasswordCredential({id:loginEmail,password:entered})).catch(()=>{});}catch{}
         }
@@ -673,6 +723,7 @@ const gameAccount=(()=>{
     });
     accountSelected=Boolean(linkConfirmation);
     render();
+    if(!callbackStatus&&!linkConfirmation&&!recoveryToken)void resumeFromManager();
     if(callbackStatus||linkConfirmation||recoveryToken){
       status.textContent=linkConfirmation?(linkConfirmation.email?
         "Propojit herní profil s účtem "+linkConfirmation.email+"?":"Propojit herní profil s přihlášeným účtem ChatGPT?"):callbackStatus;
