@@ -189,7 +189,18 @@ const gameAccount=(()=>{
     const token=await accessToken(context);
     assertScope(context);
     if(!token)throw new Error("Herní účet vyžaduje přihlášení.");
-    const data=await request("/rest/v1/"+path,{...options,token});
+    let data;
+    try{
+      data=await request("/rest/v1/"+path,{...options,token});
+    }catch(error){
+      // Only retry an explicit authentication rejection, never an uncertain write.
+      if(error.status!==401)throw error;
+      assertScope(context);
+      if(session.token===token)session.expires=0;
+      const renewed=await accessToken(context);
+      assertScope(context);
+      data=await request("/rest/v1/"+path,{...options,token:renewed});
+    }
     assertScope(context);return data;
   }
   async function lookup(key,context=scope()){
