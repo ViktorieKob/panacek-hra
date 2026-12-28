@@ -443,7 +443,7 @@ const gameAccount=(()=>{
       signedIn.toggleAttribute("data-user-text",Boolean(session?.name));
       signedIn.textContent=session?.name||"Hráč";
       emailOutput.textContent=session?.email||"Zobrazí se po přihlášení e-mailem na tomto zařízení.";
-      logout.hidden=Boolean(recoveryMode)||!session;
+      document.getElementById("change-password").hidden=Boolean(recoveryMode)||!session;logout.hidden=Boolean(recoveryMode)||!session;
       importButton.hidden=Boolean(recoveryMode)||!session||!hasGuestProgress;
     };
     accountButton.onclick=()=>{
@@ -508,6 +508,14 @@ const gameAccount=(()=>{
     eye.onclick=()=>reveal(password.type==="password");
     dialog.addEventListener("close",()=>reveal(false));
     document.addEventListener("visibilitychange",()=>{if(document.hidden)reveal(false)});
+    document.getElementById("change-password").onclick=()=>{
+      if(!session)return;
+      recoveryMode="change";
+      newPassword.value="";
+      status.textContent="Zvol alespoň 10 znaků. Po změně se znovu přihlásíš.";
+      render();
+      newPassword.focus();
+    };
     forgot.onclick=()=>{
       recoveryMode="request";
       recoveryEmail.value=email.value;
@@ -534,7 +542,12 @@ const gameAccount=(()=>{
             status.textContent="Heslo je příliš dlouhé.";
             return;
           }
-          await credentialRequest({action:"change-recovered-password",token:recoveryToken,password:newPassword.value});
+          const chosen=newPassword.value;
+          const token=await accessToken(context);
+          assertScope(context);
+          if(!token||recoveryMode!=="change")return;
+          const changed=await request("/auth/v1/user",{method:"PUT",token,body:{password:chosen}});
+          if(changed?.id!==context.id)throw Error("Účet se změnil");
           if(!current(context))return;
           recoveryToken=null;
           newPassword.value="";
@@ -551,7 +564,7 @@ const gameAccount=(()=>{
         }
       }catch(error){
         if(!current(context))return;
-        status.textContent=changing&&error.status===400?"Odkaz už nemusí být platný. Vyžádej si nový.":
+        status.textContent=changing?"Heslo se nepodařilo změnit. Zkus jiné heslo nebo se znovu přihlas.":
           "Obnova hesla se teď nepodařila. Zkus to znovu.";
       }finally{recoverySubmit.disabled=false;recoveryBack.disabled=false;}
     };
