@@ -119,6 +119,8 @@ const gameAccount=(()=>{
   function removeAuto(){try{localStorage.removeItem(autoKey)}catch{}}
   async function signOut(){
     removeAuto();
+    const username=document.getElementById("change-username");
+    if(username){username.value="";username.disabled=true;}
     const opt=document.getElementById("player-auto");
     if(opt)opt.checked=false;
     const context=scope(),token=session?.token;
@@ -567,6 +569,9 @@ const gameAccount=(()=>{
     document.addEventListener("visibilitychange",()=>{if(document.hidden)reveal(false)});
     document.getElementById("change-password").onclick=()=>{
       if(!session)return;
+      const username=document.getElementById("change-username");
+      username.value=session.email||"";
+      username.disabled=!username.value;
       recoveryMode="change";
       newPassword.value="";
       status.textContent="Zvol alespoň 10 znaků. Po změně se znovu přihlásíš.";
@@ -574,6 +579,7 @@ const gameAccount=(()=>{
       newPassword.focus();
     };
     forgot.onclick=()=>{
+      document.getElementById("change-username").disabled=true;
       recoveryMode="request";
       recoveryEmail.value=email.value;
       status.textContent="";
@@ -605,6 +611,14 @@ const gameAccount=(()=>{
           if(!token||recoveryMode!=="change")return;
           const changed=await request("/auth/v1/user",{method:"PUT",token,body:{password:chosen}});
           if(changed?.id!==context.id)throw Error("Účet se změnil");
+          if(current(context)&&enabled&&session?.email&&
+             changed.email?.toLowerCase()===session.email.toLowerCase()){
+            try{
+              navigator.credentials.store(new PasswordCredential({
+                id:session.email,password:chosen
+              })).catch(()=>{});
+            }catch{}
+          }
           if(!current(context))return;
           recoveryToken=null;
           newPassword.value="";
