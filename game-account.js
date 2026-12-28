@@ -309,6 +309,14 @@ const gameAccount=(()=>{
     const importButton=document.getElementById("account-import");
     const form=document.getElementById("account-form");
     const email=document.getElementById("account-email");
+    const remember=document.getElementById("remember-player"),emailKey="ps-hra-email-v1";
+    if(remember){
+      try{
+        const saved=localStorage.getItem(emailKey);
+        if(saved){remember.checked=true;if(!email.value)email.value=saved}
+      }catch{}
+      remember.onchange=()=>{if(!remember.checked)try{localStorage.removeItem(emailKey)}catch{}};
+    }
     const password=document.getElementById("account-password");
     const name=document.getElementById("account-name");
     const mode=document.getElementById("account-mode");
@@ -570,6 +578,7 @@ const gameAccount=(()=>{
         const entered=password.value;
         const loggedIn=await credentials(creating?"register":"login",email.value.trim(),password.value,name.value.trim());
         if(!current(loggedIn))return;
+        if(remember?.checked)try{localStorage.setItem(emailKey,loginEmail)}catch{}
         if(window.PasswordCredential && navigator.credentials?.store && window.top===window){
           try{navigator.credentials.store(new PasswordCredential({id:loginEmail,password:entered})).catch(()=>{});}catch{}
         }
