@@ -360,6 +360,31 @@ const gameAccount=(()=>{
         return saved&&saved===localStorage.getItem(autoKey)?saved:null;
       }catch{return null;}
     }
+    function startManagerLogin(){
+      const saved=readAuto();
+      if(!enabled||!saved||session||location.hash||location.search)return;
+      if(!document.hidden&&navigator.onLine!==false)return void resumeFromManager();
+      const intent=authIntent;
+      const deadline=Date.now()+300000;
+      const listeners=new AbortController();
+      const timer=setTimeout(cancel,300000);
+      function cancel(){
+        clearTimeout(timer);
+        listeners.abort();
+      }
+      function resume(){
+        if(document.hidden||navigator.onLine===false)return;
+        cancel();
+        if(Date.now()>=deadline||intent!==authIntent||saved!==readAuto()||dialog.open||
+           normalizedEmail(email.value)!==normalizedEmail(saved))return;
+        void resumeFromManager();
+      }
+      const options={capture:true,signal:listeners.signal};
+      for(const event of ["pagehide","pointerdown","keydown","storage","game-account-change"])
+        window.addEventListener(event,cancel,options);
+      document.addEventListener("visibilitychange",resume,options);
+      window.addEventListener("online",resume,options);
+    }
     async function resumeFromManager(){
       const saved=readAuto();
       if(!enabled||!saved||session||document.hidden||location.hash||location.search)return;
@@ -746,7 +771,7 @@ const gameAccount=(()=>{
     });
     accountSelected=Boolean(linkConfirmation);
     render();
-    if(!callbackStatus&&!linkConfirmation&&!recoveryToken)void resumeFromManager();
+    if(!callbackStatus&&!linkConfirmation&&!recoveryToken)startManagerLogin();
     if(callbackStatus||linkConfirmation||recoveryToken){
       status.textContent=linkConfirmation?(linkConfirmation.email?
         "Propojit herní profil s účtem "+linkConfirmation.email+"?":"Propojit herní profil s přihlášeným účtem ChatGPT?"):callbackStatus;
