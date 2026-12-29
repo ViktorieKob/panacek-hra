@@ -339,7 +339,15 @@ const gameAccount=(()=>{
     const enabled=window.top===window&&window.isSecureContext&&!!window.PasswordCredential&&
       typeof navigator.credentials?.get==="function"&&typeof navigator.credentials?.store==="function";
     auto.parentElement.hidden=!enabled;
+    const normalizedEmail=value=>typeof value==="string"?value.trim().toLowerCase():"";
+    let consentEmail=normalizedEmail(readAuto());
+    function checkConsent(){
+      if(auto.checked&&normalizedEmail(email.value)!==consentEmail)auto.checked=false;
+    }
+    email.addEventListener("input",checkConsent);
+    email.addEventListener("change",checkConsent);
     auto.onchange=()=>{
+      consentEmail=auto.checked?normalizedEmail(email.value):"";
       if(auto.checked)remember.checked=true;
       else removeAuto();
     };
@@ -355,16 +363,16 @@ const gameAccount=(()=>{
     async function resumeFromManager(){
       const saved=readAuto();
       if(!enabled||!saved||session||document.hidden||location.hash||location.search)return;
-      auto.checked=true;
+      auto.checked=true;checkConsent();
       const intent=authIntent;
       let stopped=false;
       const cancel=()=>{stopped=true};
       const events=["pointerdown","keydown","pagehide","visibilitychange","storage"];
       for(const event of events)window.addEventListener(event,cancel,true);
-      const valid=()=>!stopped&&!session&&intent===authIntent&&saved===readAuto()&&!dialog.open;
+      const valid=()=>auto.checked&&normalizedEmail(email.value)===normalizedEmail(saved)&&!stopped&&!session&&intent===authIntent&&saved===readAuto()&&!dialog.open;
       try{
         const entry=await navigator.credentials.get({password:true,mediation:"silent",signal:AbortSignal.timeout(8000)});
-        if(!valid()||entry?.type!=="password"||entry.id!==saved||!entry.password)return;
+        if(!valid()||entry?.type!=="password"||normalizedEmail(entry.id)!==normalizedEmail(saved)||!entry.password)return;
         const context=scope();
         const data=await credentialRequest({action:"login",email:saved,password:entry.password});
         if(!valid()||!current(context)||data.user?.email?.toLowerCase()!==saved.toLowerCase())return;
@@ -659,13 +667,14 @@ const gameAccount=(()=>{
           return;
         }
         const loginEmail=email.value.trim();
+        checkConsent();
         const entered=password.value;
         const loggedIn=await credentials(creating?"register":"login",email.value.trim(),password.value,name.value.trim());
         if(!current(loggedIn))return;
         removeAuto();
         if(remember?.checked)try{
           localStorage.setItem(emailKey,loginEmail);
-          if(enabled&&auto.checked)localStorage.setItem(autoKey,loginEmail);
+          if(enabled&&auto.checked&&consentEmail===normalizedEmail(loginEmail))localStorage.setItem(autoKey,loginEmail);
         }catch{}
         if(window.PasswordCredential && navigator.credentials?.store && window.top===window){
           try{navigator.credentials.store(new PasswordCredential({id:loginEmail,password:entered})).catch(()=>{});}catch{}
