@@ -1079,9 +1079,27 @@ layoutSave.onclick=async()=>{
     layoutStatus.hidden=false;
   }finally{layoutSave.disabled=false;}
 };
-async function saveCompletion(id,stars,context=runScope,snapshot=releasedSnapshot){
+let pendingCompletion=null;
+window.addEventListener("online",()=>pendingCompletion?.());
+window.addEventListener("game-account-change",()=>{pendingCompletion=null;});
+async function saveCompletion(id,stars,context=runScope,snapshot=releasedSnapshot,sendNow=false){
   const status=byId("progress-status"),retry=byId("save-progress"),finishedRun=run;
   if(!gameAccount.current(context))return;
+  pendingCompletion=null;
+  const navigation=playNavigation;
+  const active=()=>navigation===playNavigation&&run===finishedRun&&gameAccount.current(context)&&!byId("end").hidden;
+  if(context.id&&!sendNow&&navigator.onLine===false){
+    status.hidden=false;
+    status.textContent="Jsi offline. Nech výsledek otevřený, po připojení zkusím postup uložit.";
+    retry.hidden=false;
+    const send=()=>{
+      if(pendingCompletion!==send)return;
+      pendingCompletion=null;
+      if(active())return saveCompletion(id,stars,context,snapshot,true);
+    };
+    pendingCompletion=retry.onclick=send;
+    return;
+  }
   status.hidden=false;status.textContent="Ukládám postup…";retry.hidden=true;
   try{
     await profileRequest("/hra/api/progress",{id,stars},context);
@@ -1094,7 +1112,7 @@ async function saveCompletion(id,stars,context=runScope,snapshot=releasedSnapsho
   }catch{
     if(run!==finishedRun||!gameAccount.current(context))return;
     status.textContent="Postup se nepodařilo uložit.";
-    retry.hidden=false;retry.onclick=()=>saveCompletion(id,stars,context,snapshot);
+    retry.hidden=false;retry.onclick=()=>{if(active()&&!retry.hidden)return saveCompletion(id,stars,context,snapshot,true);};
   }
 }
 function showResult(){
