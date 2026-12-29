@@ -874,7 +874,14 @@ function applyTouchPreferences(preferences){
   remember(exportLayoutKey,{layout:savedLayout,availableOnly:applied.availableOnly});
 }
 function touchCacheKey(id){return "stiny-touch-profile:"+id;}
+let retryTouchRead=null;
+window.addEventListener("online",()=>{
+  const retry=retryTouchRead;
+  retryTouchRead=null;
+  if(retry)void retry();
+});
 async function loadProfileTouchLayout(){
+  retryTouchRead=null;
   const request=++touchRequest,change=touchChanges;
   await gameAccount.ready;
   if(request!==touchRequest||change!==touchChanges)return;
@@ -882,20 +889,27 @@ async function loadProfileTouchLayout(){
   if(!account){applyTouchPreferences(storedGuestTouchLayout());return;}
   const cached=read(touchCacheKey(account)),valid=()=>request===touchRequest&&change===touchChanges&&gameAccount.current(context);
   applyTouchPreferences(cached.layout?sanitizeStinyTouchPreferences(cached):null);
-  try{
-    let preferences=await gameAccount.touchPreferences(undefined,{context});
+  async function refresh(initial=false){
     if(!valid())return;
-    if(!preferences){
-      const previous=cached.layout?cached:storedGuestTouchLayout();
-      if(previous){
-        await gameAccount.touchPreferences(previous,{ifMissing:true,context});
-        preferences=await gameAccount.touchPreferences(undefined,{context});
+    try{
+      let preferences=await gameAccount.touchPreferences(undefined,{context});
+      if(!valid())return;
+      if(!preferences&&initial){
+        const previous=cached.layout?cached:storedGuestTouchLayout();
+        if(previous){
+          await gameAccount.touchPreferences(previous,{ifMissing:true,context});
+          preferences=await gameAccount.touchPreferences(undefined,{context});
+        }
       }
+      if(!valid()||!preferences)return;
+      const normalized=sanitizeStinyTouchPreferences(preferences);
+      remember(touchCacheKey(account),normalized);applyTouchPreferences(normalized);
+    }catch{
+      // Reconnect only reads the server. Never repeat an uncertain write.
+      if(valid())retryTouchRead=refresh;
     }
-    if(!valid()||!preferences)return;
-    const normalized=sanitizeStinyTouchPreferences(preferences);
-    remember(touchCacheKey(account),normalized);applyTouchPreferences(normalized);
-  }catch{}
+  }
+  await refresh(true);
 }
 const guestLayoutAtStart=storedGuestTouchLayout();
 applyTouchPreferences(guestLayoutAtStart);
