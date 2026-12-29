@@ -1127,9 +1127,10 @@ async function saveCompletion(id,stars,context=runScope,snapshot=releasedSnapsho
   pendingCompletion=null;
   const navigation=playNavigation;
   const active=()=>navigation===playNavigation&&run===finishedRun&&gameAccount.current(context)&&!byId("end").hidden;
+  const queued=Boolean(context.id)&&keepScore(context.id,id,stars);
   if(context.id&&!sendNow&&navigator.onLine===false){
     status.hidden=false;
-    status.textContent=keepScore(context.id,id,stars)?
+    status.textContent=queued?
       "Výsledek čeká v tomto prohlížeči. Uložím ho po připojení při otevřeném výsledku nebo při příštím přihlášení ke stejnému účtu.":
       "Jsi offline. Nech výsledek otevřený, po připojení zkusím postup uložit.";
     retry.hidden=false;
@@ -1142,8 +1143,10 @@ async function saveCompletion(id,stars,context=runScope,snapshot=releasedSnapsho
     return;
   }
   status.hidden=false;status.textContent="Ukládám postup…";retry.hidden=true;
+  let confirmed=false;
   try{
     await profileRequest("/hra/api/progress",{id,stars},context);
+    confirmed=true;
     forgetScore(context.id,id,stars);
     if(!gameAccount.current(context)||run!==finishedRun)return;
     status.textContent=context.id?"Postup uložen do účtu.":"Postup uložen v tomto prohlížeči.";
@@ -1153,7 +1156,13 @@ async function saveCompletion(id,stars,context=runScope,snapshot=releasedSnapsho
       status.textContent="Hvězdy jsou uloženy; checkpoint v účtu zůstává zachován.";
   }catch{
     if(run!==finishedRun||!gameAccount.current(context))return;
-    status.textContent="Postup se nepodařilo uložit.";
+    if(confirmed){
+      if(context.id)status.textContent="Hvězdy jsou uložené. Odstranění checkpointu se nepodařilo potvrdit.";
+      return;
+    }
+    status.textContent=queued?
+      "Uložení se nepodařilo potvrdit. Výsledek čeká v tomto prohlížeči na další přihlášení ke stejnému účtu.":
+      "Postup se nepodařilo uložit.";
     retry.hidden=false;retry.onclick=()=>{if(active()&&!retry.hidden)return saveCompletion(id,stars,context,snapshot,true);};
   }
 }
