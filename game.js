@@ -1080,8 +1080,47 @@ layoutSave.onclick=async()=>{
   }finally{layoutSave.disabled=false;}
 };
 let pendingCompletion=null;
+// Each score has its own key so another tab's better score survives confirmation.
+function offlineScoreKey(account,id,stars){
+  if(!account||typeof id!=="string"||!id.length||id.length>160||
+     !(stars===null||Number.isInteger(stars)&&stars>=0&&stars<=3))return null;
+  return "ps-score-v1:"+JSON.stringify([account,id,stars]);
+}
+function keepScore(account,id,stars){
+  try{
+    const key=offlineScoreKey(account,id,stars);
+    if(!key)return false;
+    localStorage.setItem(key,"pending");
+    return localStorage.getItem(key)==="pending";
+  }catch{return false;}
+}
+function forgetScore(account,id,stars){
+  try{
+    const key=offlineScoreKey(account,id,stars);
+    if(key)localStorage.removeItem(key);
+  }catch{}
+}
+async function restoreScores(){
+  const context=gameAccount.scope();
+  if(!context.id||navigator.onLine===false)return;
+  const prefix="ps-score-v1:";
+  try{
+    const keys=Object.keys(localStorage).filter(k=>k.startsWith(prefix));
+    for(const key of keys){
+      if(!gameAccount.current(context))return;
+      let record;
+      try{record=JSON.parse(key.slice(prefix.length));}catch{continue;}
+      if(!Array.isArray(record))continue;
+      const [owner,id,stars]=record;
+      if(owner!==context.id||offlineScoreKey(owner,id,stars)!==key||localStorage.getItem(key)!=="pending")continue;
+      await profileRequest("/hra/api/progress",{id,stars},context);
+      forgetScore(owner,id,stars);
+    }
+  }catch{} // Preserve unconfirmed scores for the next sign-in.
+}
+
 window.addEventListener("online",()=>pendingCompletion?.());
-window.addEventListener("game-account-change",()=>{pendingCompletion=null;});
+window.addEventListener("game-account-change",()=>{pendingCompletion=null;void restoreScores();});
 async function saveCompletion(id,stars,context=runScope,snapshot=releasedSnapshot,sendNow=false){
   const status=byId("progress-status"),retry=byId("save-progress"),finishedRun=run;
   if(!gameAccount.current(context))return;
@@ -1090,7 +1129,9 @@ async function saveCompletion(id,stars,context=runScope,snapshot=releasedSnapsho
   const active=()=>navigation===playNavigation&&run===finishedRun&&gameAccount.current(context)&&!byId("end").hidden;
   if(context.id&&!sendNow&&navigator.onLine===false){
     status.hidden=false;
-    status.textContent="Jsi offline. Nech výsledek otevřený, po připojení zkusím postup uložit.";
+    status.textContent=keepScore(context.id,id,stars)?
+      "Výsledek čeká v tomto prohlížeči. Uložím ho po připojení při otevřeném výsledku nebo při příštím přihlášení ke stejnému účtu.":
+      "Jsi offline. Nech výsledek otevřený, po připojení zkusím postup uložit.";
     retry.hidden=false;
     const send=()=>{
       if(pendingCompletion!==send)return;
@@ -1103,6 +1144,7 @@ async function saveCompletion(id,stars,context=runScope,snapshot=releasedSnapsho
   status.hidden=false;status.textContent="Ukládám postup…";retry.hidden=true;
   try{
     await profileRequest("/hra/api/progress",{id,stars},context);
+    forgetScore(context.id,id,stars);
     if(!gameAccount.current(context)||run!==finishedRun)return;
     status.textContent=context.id?"Postup uložen do účtu.":"Postup uložen v tomto prohlížeči.";
     // Keep recovery checkpoint until completion has actually been confirmed.
