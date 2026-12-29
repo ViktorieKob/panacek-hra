@@ -360,6 +360,11 @@ const gameAccount=(()=>{
         return saved&&saved===localStorage.getItem(autoKey)?saved:null;
       }catch{return null;}
     }
+    // All Pages apps share an origin. Only clearing storage or changing
+    // the saved identity/consent should cancel a pending silent login.
+    function unrelatedStorage(event){
+      return event?.type==="storage"&&event.key!=null&&event.key!==emailKey&&event.key!==autoKey;
+    }
     function startManagerLogin(){
       const saved=readAuto();
       if(!enabled||!saved||session||location.hash||location.search)return;
@@ -368,7 +373,8 @@ const gameAccount=(()=>{
       const deadline=Date.now()+300000;
       const listeners=new AbortController();
       const timer=setTimeout(cancel,300000);
-      function cancel(){
+      function cancel(event){
+        if(unrelatedStorage(event))return;
         clearTimeout(timer);
         listeners.abort();
       }
@@ -391,7 +397,7 @@ const gameAccount=(()=>{
       auto.checked=true;checkConsent();
       const intent=authIntent;
       let stopped=false;
-      const cancel=()=>{stopped=true};
+      const cancel=event=>{if(!unrelatedStorage(event))stopped=true};
       const events=["pointerdown","keydown","pagehide","visibilitychange","storage"];
       for(const event of events)window.addEventListener(event,cancel,true);
       const valid=()=>auto.checked&&normalizedEmail(email.value)===normalizedEmail(saved)&&!stopped&&!session&&intent===authIntent&&saved===readAuto()&&!dialog.open;
