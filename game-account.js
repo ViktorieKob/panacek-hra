@@ -328,10 +328,15 @@ const gameAccount=(()=>{
     const form=document.getElementById("account-form");
     const email=document.getElementById("account-email");
     const remember=document.getElementById("remember-player"),emailKey="ps-hra-email-v1";
+    let rememberedAddress="";
     if(remember){
       try{
         const saved=localStorage.getItem(emailKey);
-        if(saved){remember.checked=true;if(!email.value)email.value=saved}
+        if(saved){
+          rememberedAddress=saved;
+          if(!email.value)email.value=saved;
+          remember.checked=email.value.trim().toLowerCase()===saved.trim().toLowerCase();
+        }
       }catch{}
       remember.onchange=()=>{if(!remember.checked)try{localStorage.removeItem(emailKey)}catch{}};
     }
@@ -341,18 +346,38 @@ const gameAccount=(()=>{
     auto.parentElement.hidden=!enabled;
     const normalizedEmail=value=>typeof value==="string"?value.trim().toLowerCase():"";
     let consentEmail=normalizedEmail(readAuto());
+    // Do not transfer an earlier player's choice to another address.
     function checkConsent(){
+      if(rememberedAddress&&normalizedEmail(email.value)!==normalizedEmail(rememberedAddress)){
+        remember.checked=false;
+        rememberedAddress="";
+      }
       if(auto.checked&&normalizedEmail(email.value)!==consentEmail)auto.checked=false;
     }
     email.addEventListener("input",checkConsent);
     email.addEventListener("change",checkConsent);
     auto.onchange=()=>{
       consentEmail=auto.checked?normalizedEmail(email.value):"";
-      if(auto.checked)remember.checked=true;
+      if(auto.checked){remember.checked=true;rememberedAddress=email.value.trim();}
       else removeAuto();
     };
     remember.addEventListener("change",()=>{
+      rememberedAddress=remember.checked?email.value.trim():"";
       if(!remember.checked){auto.checked=false;removeAuto();}
+    });
+    window.addEventListener("storage",event=>{
+      if(event.key==null||event.key===autoKey||event.key===emailKey){
+        auto.checked=false;
+        consentEmail="";
+      }
+      if(event.key!=null&&event.key!==emailKey)return;
+      if(!session&&rememberedAddress&&normalizedEmail(email.value)===normalizedEmail(rememberedAddress)){
+        email.value="";
+        password.value="";
+        reveal(false);
+      }
+      remember.checked=false;
+      rememberedAddress="";
     });
     function readAuto(){
       try{
@@ -705,6 +730,7 @@ const gameAccount=(()=>{
         removeAuto();
         if(remember?.checked)try{
           localStorage.setItem(emailKey,loginEmail);
+          rememberedAddress=loginEmail;
           if(enabled&&auto.checked&&consentEmail===normalizedEmail(loginEmail))localStorage.setItem(autoKey,loginEmail);
         }catch{}
         if(window.PasswordCredential && navigator.credentials?.store && window.top===window){
@@ -752,6 +778,9 @@ const gameAccount=(()=>{
     logout.onclick=async()=>{
       logout.disabled=true;
       const previous=scope(),clearSiteLogin=session?.method==="chatgpt"||chatLinked;
+      auto.checked=false;
+      consentEmail="";
+      if(!remember.checked)email.value="";
       const pending=signOut(),guest=scope();
       chatLinked=null;linkConfirmation=null;
       status.textContent="Odhlášeno. Hraješ jako host.";render();
