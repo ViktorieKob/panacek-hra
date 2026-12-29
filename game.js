@@ -459,7 +459,7 @@ async function updateAccountCheckpoint(snapshot,method,body,context=runScope??ga
   });
   return checkpointQueue;
 }
-async function loadAccountCheckpoint(snapshot,context=gameAccount.scope()){
+async function loadAccountCheckpoint(snapshot,context=gameAccount.scope(),allowRetry=true){
   await gameAccount.ready;gameAccount.assertScope(context);
   const storage=gameAccount.localCheckpoints(context);
   let local=readGameCheckpoint(storage,snapshot);
@@ -479,7 +479,7 @@ async function loadAccountCheckpoint(snapshot,context=gameAccount.scope()){
     }else if(!choice.conflict&&!choice.value&&local&&checkpointWasAcknowledged(storage,snapshot,local)){
       if(clearGameCheckpoint(storage,snapshot,local))state.local=null;
     }
-    if(choice.retry){
+    if(choice.retry&&allowRetry){
       try{
         const result=await gameAccount.checkpoint(snapshot,"PUT",choice.value,context,state.expected);
         state.expected=checkpointToken(result);
@@ -488,6 +488,11 @@ async function loadAccountCheckpoint(snapshot,context=gameAccount.scope()){
         gameAccount.assertScope(context);
         if(error.code==="CHECKPOINT_CONFLICT")state.conflict=true;
       }
+      // Re-read both branches once after a concurrent edit. Never replay a write here.
+      if(state.conflict||readGameCheckpoint(storage,snapshot)!==local)
+        return loadAccountCheckpoint(snapshot,context,false);
+    }else if(choice.retry){
+      state.conflict=true;
     }
     return {value:choice.value,synced:choice.synced,state};
   }catch(error){gameAccount.assertScope(context);local=readGameCheckpoint(storage,snapshot);return {value:local,synced:false,state:{local,expected:undefined,conflict:false}};}
